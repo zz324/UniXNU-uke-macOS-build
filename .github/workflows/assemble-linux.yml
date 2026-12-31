@@ -190,7 +190,8 @@ jobs:
         working-directory: UniXNU
         run: |
           set -euo pipefail
-          ./unixnu vendor_boot -D ../UniXNU-uke \
+          LM="--local-module soc:sm7675=../UniXNU-sm7675-common"
+          ./unixnu vendor_boot -D ../UniXNU-uke $LM \
             --stock "$GITHUB_WORKSPACE/inputs_art/vendor_boot_a.img" \
             --ramdisk "$UKE_OUT_DIR/payload/payload.img" \
             -o "$UKE_OUT_DIR/vendor_boot.img"
