@@ -87,8 +87,8 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends mtools device-tree-compiler llvm python3
-          for t in dtc fdtget mformat mcopy llvm-nm python3; do command -v "$t"; done
+          sudo apt-get install -y -qq --no-install-recommends mtools device-tree-compiler llvm clang lld python3
+          for t in dtc fdtget mformat mcopy llvm-nm llvm-objcopy llvm-size llvm-readelf clang ld.lld python3; do command -v "$t"; done
           llvm-nm --version | head -1
           df -h / /mnt || true
           python3 --version
