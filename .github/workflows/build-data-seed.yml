@@ -65,7 +65,7 @@ jobs:
         working-directory: UniXNU
         run: |
           set -euo pipefail
-          ./unixnu ipsw fetch OS -D ../UniXNU-uke | tee /tmp/os-member.txt
+          ./unixnu ipsw fetch OS -D ../UniXNU-uke --local-module soc:sm7675=../UniXNU-sm7675-common | tee /tmp/os-member.txt
 
       - name: Build the ${{ inputs.data_gib || '192' }} GiB macOS Data seed
         working-directory: UniXNU
