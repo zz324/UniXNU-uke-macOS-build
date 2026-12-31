@@ -90,6 +90,7 @@ jobs:
           sudo apt-get install -y -qq --no-install-recommends mtools device-tree-compiler llvm python3
           for t in dtc fdtget mformat mcopy llvm-nm python3; do command -v "$t"; done
           llvm-nm --version | head -1
+          df -h / /mnt || true
           python3 --version
 
       - name: Download kernel, Data-seed and local-input assets
@@ -152,9 +153,9 @@ jobs:
         run: |
           set -euo pipefail
           LM="--local-module soc:sm7675=../UniXNU-sm7675-common"
-          ./unixnu ipsw fetch -D ../UniXNU-uke $LM StaticTrustCache > /tmp/tc_static.txt
-          ./unixnu ipsw fetch -D ../UniXNU-uke $LM Cryptex1,SystemTrustCache > /tmp/tc_system.txt
-          ./unixnu ipsw fetch -D ../UniXNU-uke $LM Cryptex1,AppTrustCache > /tmp/tc_app.txt
+          ./unixnu ipsw fetch StaticTrustCache -D ../UniXNU-uke $LM > /tmp/tc_static.txt
+          ./unixnu ipsw fetch Cryptex1,SystemTrustCache -D ../UniXNU-uke $LM > /tmp/tc_system.txt
+          ./unixnu ipsw fetch Cryptex1,AppTrustCache -D ../UniXNU-uke $LM > /tmp/tc_app.txt
           STATIC=$(tail -1 /tmp/tc_static.txt)
           SYSTEM=$(tail -1 /tmp/tc_system.txt)
           APP=$(tail -1 /tmp/tc_app.txt)
