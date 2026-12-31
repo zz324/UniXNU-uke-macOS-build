@@ -1,0 +1,229 @@
+name: assemble-userdata-linux
+
+# Pure-Linux (ubuntu-24.04) build of the 128 GB userdata-root.img with the official
+# `unixnu build userdata` step of TongHuaQWQ/UniXNU-uke-macOS:
+#   * board.toml [userdata] geometry set to the 128 GB unit:
+#     first_lba=0x2d3000, last_lba=0x1d497fa, lba_bytes=4096 (105.85 GiB partition)
+#   * OS / Cryptex1,SystemOS / Cryptex1,AppOS fetched from the 26C5035r IPSW with
+#     `unixnu ipsw fetch` (board pin verified); the two AEA archives are decrypted on
+#     Linux with the blacktop/ipsw CLI and written into unixnu's ipsw cache with the
+#     plain-image record next to the .aea.json, so unixnu's own fast path is used
+#   * root-policy hash tables (OS/SystemOS/App hashes.bin) from release
+#     assemble-inputs-26C5035r (never committed upstream)
+#   * Data seed: data.dbr from build-uke-data-seed (seed_run_id, seed_gib)
+# Output: userdata-root.img + userdata-root.json as artifact uke-userdata-128g-linux.
+# The large working files live on /mnt (more free space than / on the runner).
+
+on:
+  workflow_dispatch:
+    inputs:
+      seed_run_id:
+        description: 'GitHub Actions run id that produced the uke-macos-data-seed-<seed_gib>g artifact'
+        required: true
+        default: '52920142643'
+      seed_gib:
+        description: 'Data-seed size in GiB (80 for the 128 GB unit)'
+        required: true
+        default: '80'
+      last_lba:
+        description: 'board.toml [userdata] last_lba (0x1d497fa = 128 GB unit, 0x38417fa = 256 GB)'
+        required: true
+        default: '0x1d497fa'
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  UNIXNU_OUT: /mnt/uke-out
+
+jobs:
+  userdata:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - name: Check out the device repository (this repo)
+        uses: actions/checkout@v4
+        with:
+          path: UniXNU-uke
+
+      - name: Check out the UniXNU core (macos)
+        uses: actions/checkout@v4
+        with:
+          repository: TongHuaQWQ/UniXNU
+          ref: macos
+          path: UniXNU
+          submodules: false
+
+      - name: Check out the SM7675 SoC layer (feeds.toml pin)
+        uses: actions/checkout@v4
+        with:
+          repository: Allenwdk/UniXNU-sm7675-common
+          ref: e5c8d35c32381613e72d37b5dfdc3d65c923b39e
+          path: UniXNU-sm7675-common
+
+      - name: Install Linux host tools (mtools, lzfse, ipsw CLI)
+        run: |
+          set -euo pipefail
+          sudo mkdir -p "$UNIXNU_OUT" && sudo chown "$(id -u):$(id -g)" "$UNIXNU_OUT"
+          df -h / /mnt
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends mtools device-tree-compiler llvm clang lld python3 cmake build-essential
+          # Apple's reference LZFSE decoder, needed by udif.py on non-macOS hosts
+          git clone -q --depth 1 https://github.com/lzfse/lzfse.git /tmp/lzfse
+          cmake -S /tmp/lzfse -B /tmp/lzfse/build -DCMAKE_BUILD_TYPE=Release >/dev/null
+          cmake --build /tmp/lzfse/build -j"$(nproc)" >/dev/null
+          sudo install -m 0755 /tmp/lzfse/build/lzfse /usr/local/bin/lzfse
+          # blacktop/ipsw CLI: AEA key fetch + AEA decrypt on Linux
+          curl -fsSL -o /tmp/ipsw.tar.gz https://github.com/blacktop/ipsw/releases/download/v3.1.764/ipsw_3.1.764_linux_x86_64.tar.gz
+          mkdir -p /tmp/ipsw-x && tar -xzf /tmp/ipsw.tar.gz -C /tmp/ipsw-x
+          sudo install -m 0755 /tmp/ipsw-x/ipsw /usr/local/bin/ipsw
+          ipsw version | head -2
+          for t in mformat mcopy dtc lzfse ipsw clang ld.lld python3; do command -v "$t"; done
+
+      - name: Download Data-seed and local-input assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p seed_art inputs_art
+          gh run download "${{ inputs.seed_run_id }}" -R "${{ github.repository }}" -n "uke-macos-data-seed-${{ inputs.seed_gib }}g" -D seed_art
+          gh release download assemble-inputs-26C5035r -R "${{ github.repository }}" -D inputs_art
+          find seed_art inputs_art -maxdepth 3 -type f -exec ls -l {} +
+          test -n "$(find seed_art -type f -name data.dbr | head -1)"
+          test -f inputs_art/OS.hashes.bin && test -f inputs_art/SystemOS.hashes.bin && test -f inputs_art/App.hashes.bin
+
+      - name: Prepare device inputs (128 GB geometry, root-policy hash tables)
+        run: |
+          set -euo pipefail
+          cp inputs_art/OS.hashes.bin UniXNU-uke/scripts/policies/26C5035r/OS/hashes.bin
+          cp inputs_art/SystemOS.hashes.bin UniXNU-uke/scripts/policies/26C5035r/SystemOS/hashes.bin
+          cp inputs_art/App.hashes.bin UniXNU-uke/scripts/policies/26C5035r/App/hashes.bin
+          python3 - <<'PY'
+          import pathlib, re
+          p = pathlib.Path('UniXNU-uke/board.toml')
+          s = p.read_text()
+          new, n = re.subn(r'(?m)^last_lba = 0x[0-9a-fA-F]+', 'last_lba = ${{ inputs.last_lba }}', s, count=1)
+          assert n == 1, 'last_lba not found in board.toml [userdata]'
+          p.write_text(new)
+          print('board.toml [userdata] last_lba ->', '${{ inputs.last_lba }}')
+          PY
+          grep -nE '^(first_lba|last_lba|lba_bytes) =' UniXNU-uke/board.toml | head -5
+
+      - name: Configure uke-macos_defconfig and assemble tree
+        working-directory: UniXNU
+        run: |
+          set -euo pipefail
+          LM="--local-module soc:sm7675=../UniXNU-sm7675-common"
+          ./unixnu defconfig uke-macos_defconfig -D ../UniXNU-uke $LM
+          ./unixnu tree -D ../UniXNU-uke $LM
+          OUT=$(./unixnu status --json -D ../UniXNU-uke $LM | python3 -c 'import json,sys; print(json.load(sys.stdin)["output"])')
+          OUT=$(cd "$OUT" && pwd)
+          echo "UKE_OUT_DIR=$OUT" >> "$GITHUB_ENV"
+          echo "uke output: $OUT"
+          ls -l "$OUT/tree/scripts/policies/26C5035r/OS/hashes.bin" "$OUT/tree/scripts/policies/26C5035r/SystemOS/hashes.bin" "$OUT/tree/scripts/policies/26C5035r/App/hashes.bin"
+          df -h /mnt
+
+      - name: Fetch OS, Cryptex1,SystemOS and Cryptex1,AppOS from the 26C5035r IPSW
+        working-directory: UniXNU
+        run: |
+          set -euo pipefail
+          LM="--local-module soc:sm7675=../UniXNU-sm7675-common"
+          ./unixnu ipsw fetch OS -D ../UniXNU-uke $LM | tee /tmp/os.txt
+          ./unixnu ipsw fetch Cryptex1,SystemOS -D ../UniXNU-uke $LM | tee /tmp/sys.txt
+          ./unixnu ipsw fetch Cryptex1,AppOS -D ../UniXNU-uke $LM | tee /tmp/app.txt
+          for f in /tmp/os.txt /tmp/sys.txt /tmp/app.txt; do test -f "$(tail -1 "$f")"; ls -l "$(tail -1 "$f")"; done
+          df -h /mnt
+
+      - name: Decrypt AEA members on Linux and write unixnu ipsw-cache records
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib, json, pathlib, shutil, subprocess, sys
+          sys.path.insert(0, 'UniXNU/scripts')
+          OS = pathlib.Path(open('/tmp/os.txt').read().splitlines()[-1].strip())
+          SYS = pathlib.Path(open('/tmp/sys.txt').read().splitlines()[-1].strip())
+          APP = pathlib.Path(open('/tmp/app.txt').read().splitlines()[-1].strip())
+          cache = OS.parent
+
+          def sha256(path):
+              h = hashlib.sha256()
+              with open(path, 'rb') as f:
+                  while chunk := f.read(8 << 20):
+                      h.update(chunk)
+              return h.hexdigest()
+
+          def decrypt(archive: pathlib.Path, expected_sha: str):
+              if not archive.name.endswith('.aea'):
+                  print(archive.name, 'is a plain image, nothing to decrypt')
+                  return
+              plain = archive.with_suffix('')
+              record = plain.with_suffix(plain.suffix + '.json')
+              origin = archive.with_suffix(archive.suffix + '.json')
+              if plain.is_file() and record.is_file():
+                  data = json.loads(record.read_text())
+                  if data.get('size') == plain.stat().st_size and data.get('sha256') == expected_sha:
+                      archive.unlink(missing_ok=True)
+                      print('plain image already cached:', plain.name)
+                      return
+              key = subprocess.run(['ipsw', 'fw', 'aea', '--key', str(archive)], capture_output=True, text=True, check=True)
+              keys = [l.strip() for l in key.stdout.splitlines() if l.strip().startswith('base64:')]
+              assert len(keys) == 1, key.stdout[-300:] + key.stderr[-300:]
+              tmp = cache / (archive.name + '.dec')
+              shutil.rmtree(tmp, ignore_errors=True)
+              tmp.mkdir()
+              r = subprocess.run(['ipsw', 'fw', 'aea', str(archive), '-b', keys[0], '-o', str(tmp)], capture_output=True, text=True)
+              if r.returncode:
+                  raise SystemExit(f'ipsw aea decrypt failed: {r.stdout[-400:]} {r.stderr[-400:]}')
+              files = sorted((p for p in tmp.rglob('*') if p.is_file()), key=lambda p: p.stat().st_size, reverse=True)
+              assert files, 'no output from ipsw aea decrypt'
+              largest = files[0]
+              digest = sha256(largest)
+              print(f'{archive.name}: decrypted -> {largest.name} {largest.stat().st_size} bytes sha256 {digest}')
+              assert digest == expected_sha, f'decrypted sha256 mismatch: {digest} != {expected_sha}'
+              shutil.move(str(largest), str(plain))
+              source = json.loads(origin.read_text())
+              record.write_text(json.dumps({'member': source['member'], 'aea_sha256': source['sha256'],
+                                            'size': plain.stat().st_size, 'sha256': digest}, indent=2) + '\n')
+              shutil.rmtree(tmp, ignore_errors=True)
+              archive.unlink()
+              print('plain image ready:', plain)
+
+          decrypt(OS, '40d8282eb8650da9b4d7437a981764c48d47ee4bdc5b8b362248f25ecbce0e70')
+          decrypt(SYS, '14330ed990fe7022114b10718f4defe3049d49b6e5d52fd3ac71a487541cd1f3')
+          print('App member:', APP, APP.stat().st_size)
+          PY
+          df -h /mnt
+
+      - name: Build userdata-root.img (official unixnu build userdata, 128 GB geometry)
+        working-directory: UniXNU
+        run: |
+          set -euo pipefail
+          LM="--local-module soc:sm7675=../UniXNU-sm7675-common"
+          ./unixnu build userdata -D ../UniXNU-uke $LM
+          ls -l "$UKE_OUT_DIR/userdata/userdata-root.img" "$UKE_OUT_DIR/userdata/userdata-root.json"
+          cat "$UKE_OUT_DIR/userdata/userdata-root.json"
+          df -h /mnt
+
+      - name: Collect userdata artifacts
+        if: always()
+        run: |
+          mkdir -p dist
+          OUT="${UKE_OUT_DIR:-}"
+          if [ -n "$OUT" ] && [ -d "$OUT/userdata" ]; then
+            cp "$OUT/userdata/userdata-root.img" dist/ 2>/dev/null || true
+            cp "$OUT/userdata/userdata-root.json" dist/ 2>/dev/null || true
+            cp -R "$OUT/logs" dist/logs 2>/dev/null || true
+          fi
+          (cd dist && find . -maxdepth 1 -type f -exec sha256sum {} + | sort -k2 > SHA256SUMS) || true
+          ls -l dist
+
+      - name: Upload userdata artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: uke-userdata-128g-linux
+          path: dist/
+          if-no-files-found: warn
+          compression-level: 0
+          retention-days: 14
