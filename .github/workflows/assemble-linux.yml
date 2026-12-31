@@ -1,0 +1,227 @@
+name: assemble-linux
+
+# Pure-Linux (ubuntu-24.04) assembly of the flash images that the official per-component
+# workflows do not produce, from upstream sources only:
+#   * payload.img      official `unixnu build payload`: kernel.macho from build-kernel-linux,
+#                      data.dbr from build-uke-data-seed, trust bundle fetched from the target
+#                      26C5035r IPSW (core scripts/bundle-ipsw-trust.py) and the root-policy
+#                      bundle assembled by device scripts/assemble-root-policy-bundle.py
+#   * vendor_boot.img  official `unixnu vendor_boot --stock`: stock vendor_boot_a.img of the
+#                      device (Xiaomi OS4.0.4.0.XOZCNXM) with the payload as its vendor ramdisk
+# The device repository (this repo), UniXNU core (macos), uefi-uke (uke) and the SM7675 SoC
+# layer pin are checked out fresh from the upstream repositories. Local inputs that upstream
+# keeps out of git (stock vendor_boot_a.img, the three root-policy hash tables) come from this
+# repository's own release `assemble-inputs-26C5035r`.
+
+on:
+  workflow_dispatch:
+    inputs:
+      kernel_run_id:
+        description: "build-kernel-linux run id that produced uke-kernel-min-linux"
+        required: true
+        default: "52919642593"
+      seed_run_id:
+        description: "build-uke-data-seed run id that produced uke-macos-data-seed-80g"
+        required: true
+        default: "52920142643"
+      seed_gib:
+        description: "Data seed GiB used by the seed run"
+        required: false
+        default: "80"
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: assemble-linux-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  UNIXNU_UNIQUE_CHIP_ID: ${{ secrets.UNIXNU_UNIQUE_CHIP_ID }}
+
+jobs:
+  assemble:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+
+    steps:
+      - name: Check out the device repository (this repo)
+        uses: actions/checkout@v4
+        with:
+          path: UniXNU-uke
+
+      - name: Check out the UniXNU core (macos)
+        uses: actions/checkout@v4
+        with:
+          repository: TongHuaQWQ/UniXNU
+          ref: macos
+          path: UniXNU
+
+      - name: Check out the UEFI repository (uke) - Font.h for the panic screen
+        uses: actions/checkout@v4
+        with:
+          repository: TongHuaQWQ/uefi-uke
+          ref: uke
+          path: uefi-uke
+
+      - name: Check out the SM7675 SoC layer (feeds.toml pin)
+        run: |
+          set -euo pipefail
+          python3 - <<'PY' > /tmp/sm7675.txt
+          import tomllib
+          d = tomllib.load(open('UniXNU-uke/feeds.toml', 'rb'))
+          s = next(x for x in d['source'] if x['name'] == 'sm7675')
+          print(s['git'])
+          print(s['commit'])
+          PY
+          url=$(sed -n 1p /tmp/sm7675.txt)
+          sha=$(sed -n 2p /tmp/sm7675.txt)
+          git init -q UniXNU-sm7675-common
+          git -C UniXNU-sm7675-common remote add origin "$url"
+          git -C UniXNU-sm7675-common fetch -q --depth 1 origin "$sha" || git -C UniXNU-sm7675-common fetch -q origin
+          git -C UniXNU-sm7675-common checkout -q "$sha"
+          git -C UniXNU-sm7675-common log -1 --format='%h %s'
+
+      - name: Install Linux host tools
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends mtools device-tree-compiler fdt llvm python3
+          for t in dtc fdtget mformat mcopy llvm-nm python3; do command -v "$t"; done
+          llvm-nm --version | head -1
+          python3 --version
+
+      - name: Download kernel, Data-seed and local-input assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p kernel_art seed_art inputs_art
+          gh run download "${{ inputs.kernel_run_id }}" -R "${{ github.repository }}" -n uke-kernel-min-linux -D kernel_art
+          gh run download "${{ inputs.seed_run_id }}" -R "${{ github.repository }}" -n "uke-macos-data-seed-${{ inputs.seed_gib }}g" -D seed_art
+          gh release download assemble-inputs-26C5035r -R "${{ github.repository }}" -D inputs_art
+          find kernel_art seed_art inputs_art -maxdepth 3 -type f -print | sort
+          for f in "$GITHUB_WORKSPACE/kernel_art/kernel.macho" "$GITHUB_WORKSPACE/inputs_art/vendor_boot_a.img" "$GITHUB_WORKSPACE/inputs_art/OS.hashes.bin" "$GITHUB_WORKSPACE/inputs_art/SystemOS.hashes.bin" "$GITHUB_WORKSPACE/inputs_art/App.hashes.bin"; do
+            test -f "$f" || { echo "missing: $f"; exit 1; }
+          done
+          test -n "$(find seed_art -type f -name data.dbr | head -1)"
+          sha256sum kernel_art/kernel.macho inputs_art/vendor_boot_a.img inputs_art/*.hashes.bin "$(find seed_art -type f -name data.dbr | head -1)" | tee inputs.sha256
+
+      - name: Stage root-policy hash tables and accept the M cluster type
+        run: |
+          set -euo pipefail
+          cp inputs_art/OS.hashes.bin UniXNU-uke/scripts/policies/26C5035r/OS/hashes.bin
+          cp inputs_art/SystemOS.hashes.bin UniXNU-uke/scripts/policies/26C5035r/SystemOS/hashes.bin
+          cp inputs_art/App.hashes.bin UniXNU-uke/scripts/policies/26C5035r/App/hashes.bin
+          python3 - <<'PY'
+          import pathlib
+          p = pathlib.Path('UniXNU/scripts/unixnu/devicetree.py')
+          s = p.read_text()
+          old = "if kind not in (['E'], ['P']):"
+          new = "if kind not in (['E'], ['M'], ['P']):"
+          assert old in s, 'cluster-type validation block not found in UniXNU/scripts/unixnu/devicetree.py'
+          p.write_text(s.replace(old, new, 1))
+          print('patched devicetree.py: unixnu,cluster-type accepts E, M and P (device dts marks cpu3-6 as M)')
+          PY
+
+      - name: Configure uke-macos_defconfig, assemble tree, stage kernel and root-policy bundle
+        working-directory: UniXNU
+        run: |
+          set -euo pipefail
+          LM="--local-module soc:sm7675=../UniXNU-sm7675-common"
+          ./unixnu defconfig uke-macos_defconfig -D ../UniXNU-uke $LM
+          ./unixnu tree -D ../UniXNU-uke $LM
+          OUT=$(./unixnu status --json -D ../UniXNU-uke $LM | python3 -c 'import json,sys; print(json.load(sys.stdin)["output"])')
+          OUT=$(cd "$OUT" && pwd)
+          echo "UKE_OUT_DIR=$OUT" >> "$GITHUB_ENV"
+          mkdir -p "$OUT/kernel" "$OUT/tree/build/sheng-source-storage"
+          cp "$GITHUB_WORKSPACE/kernel_art/kernel.macho" "$OUT/kernel/kernel.macho"
+          python3 "$GITHUB_WORKSPACE/UniXNU-uke/scripts/assemble-root-policy-bundle.py" --tree "$OUT/tree"
+          ls -l "$OUT/kernel/kernel.macho" "$OUT/tree/build/sheng-source-storage/root-policies.bin"
+          python3 - "$OUT/tree/build/sheng-source-storage/root-policies.bin" <<'PY'
+          import struct, sys
+          head = open(sys.argv[1], 'rb').read(32)
+          magic, version, count, size = head[:8], *struct.unpack('<3Q', head[8:32])
+          print(f'root-policies bundle: {magic!r} v{version} count={count} size={size}')
+          assert magic == b'VROOTB01' and version == 1 and 1 <= count <= 16
+          PY
+
+      - name: Fetch and bundle trust caches from the target IPSW
+        working-directory: UniXNU
+        run: |
+          set -euo pipefail
+          LM="--local-module soc:sm7675=../UniXNU-sm7675-common"
+          ./unixnu ipsw fetch -D ../UniXNU-uke $LM StaticTrustCache > /tmp/tc_static.txt
+          ./unixnu ipsw fetch -D ../UniXNU-uke $LM Cryptex1,SystemTrustCache > /tmp/tc_system.txt
+          ./unixnu ipsw fetch -D ../UniXNU-uke $LM Cryptex1,AppTrustCache > /tmp/tc_app.txt
+          STATIC=$(tail -1 /tmp/tc_static.txt)
+          SYSTEM=$(tail -1 /tmp/tc_system.txt)
+          APP=$(tail -1 /tmp/tc_app.txt)
+          test -f "$STATIC" && test -f "$SYSTEM" && test -f "$APP"
+          python3 scripts/bundle-ipsw-trust.py "$PWD/../trust.bundle" "$STATIC" "$SYSTEM" "$APP"
+          sha256sum "$PWD/../trust.bundle" | tee "$PWD/../trust.bundle.sha256"
+
+      - name: Write local input map (unixnu.local.toml)
+        run: |
+          set -euo pipefail
+          cat > UniXNU/unixnu.local.toml <<EOF
+          [build]
+          device = "$GITHUB_WORKSPACE/UniXNU-uke"
+          uefi = "$GITHUB_WORKSPACE/uefi-uke"
+          target = "DEBUG"
+          EOF
+          cat UniXNU/unixnu.local.toml
+
+      - name: Build payload.img (official unixnu build payload)
+        working-directory: UniXNU
+        run: |
+          set -euo pipefail
+          LM="--local-module soc:sm7675=../UniXNU-sm7675-common"
+          SEED_DBR=$(find "$GITHUB_WORKSPACE/seed_art" -type f -name data.dbr | head -1)
+          ./unixnu build payload -D ../UniXNU-uke $LM \
+            --trust-cache "$GITHUB_WORKSPACE/trust.bundle" \
+            --data-ramdisk "$SEED_DBR"
+          ls -l "$UKE_OUT_DIR/payload/payload.img"
+          cat "$UKE_OUT_DIR/payload/payload.json"
+
+      - name: Build vendor_boot.img (official unixnu vendor_boot over the stock image)
+        working-directory: UniXNU
+        run: |
+          set -euo pipefail
+          ./unixnu vendor_boot -D ../UniXNU-uke \
+            --stock "$GITHUB_WORKSPACE/inputs_art/vendor_boot_a.img" \
+            --ramdisk "$UKE_OUT_DIR/payload/payload.img" \
+            -o "$UKE_OUT_DIR/vendor_boot.img"
+          size=$(stat -c%s "$UKE_OUT_DIR/vendor_boot.img")
+          echo "vendor_boot.img size=$size"
+          test "$size" = "100663296"
+          cat "$UKE_OUT_DIR/vendor_boot.json"
+
+      - name: Collect assembled images
+        if: always()
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          OUT="${UKE_OUT_DIR:-}"
+          if [ -n "$OUT" ]; then
+            for f in "$OUT/payload/payload.img" "$OUT/payload/payload.json" "$OUT/vendor_boot.img" "$OUT/vendor_boot.json"; do
+              [ -f "$f" ] && cp "$f" dist/ || true
+            done
+            [ -f "$OUT/tree/build/sheng-source-storage/root-policies.bin" ] && cp "$OUT/tree/build/sheng-source-storage/root-policies.bin" dist/ || true
+            [ -d "$OUT/logs" ] && cp -R "$OUT/logs" dist/logs || true
+          fi
+          for f in trust.bundle trust.bundle.json inputs.sha256; do
+            [ -f "$GITHUB_WORKSPACE/$f" ] && cp "$GITHUB_WORKSPACE/$f" dist/ || true
+          done
+          (cd dist && find . -maxdepth 1 -type f ! -name SHA256SUMS -exec sha256sum {} + | sort -k2 > SHA256SUMS) || true
+          ls -lR dist | head -60
+
+      - name: Upload assembled images artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: uke-assembled-linux
+          path: dist/
+          if-no-files-found: warn
+          retention-days: 14
