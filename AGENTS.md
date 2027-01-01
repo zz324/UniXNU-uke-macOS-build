@@ -5,6 +5,31 @@
 
 ---
 
+## ⛔ 0. MANDATORY AI AGENT EXECUTION GATES (DO NOT SKIP OR REORDER)
+
+> **Every AI agent MUST enforce all 5 gates below in order. Skipping steps causes broken builds, missing Qualcomm firmware, lost userland patches, or getting stuck in Setup Assistant.**
+
+1. **Gate 0 — FORCE PULL LATEST CODE FIRST (NON-NEGOTIABLE)**:
+   - Most issues reported by users (8+128 GB UFS 3.1, App Store space error, Apple ID / PR #12 4-piece stack, rotation/Dynamic Island first-install activation, Wi-Fi DHCP) are **already fixed on latest `main`**.
+   - **Before doing ANY build, edit, or troubleshooting**, force-sync the local checkout / user's Fork to `TongHuaQWQ/UniXNU-uke-macOS:main` (`git fetch origin && git pull --ff-only origin main` or `gh repo sync ... --source TongHuaQWQ/UniXNU-uke-macOS --branch main --force`) and **print the resulting commit hash** to the user. Do NOT proceed on stale code.
+2. **Gate 1 — Route to the Exact Build Guide (Prefer GitHub Actions Pure Linux CI)**:
+   - 🌟 **Primary Recommended (99% of users, ~8 min, zero local Mac/toolchain needed)**: [`docs/BUILD-GITHUB-ACTIONS.md`](docs/BUILD-GITHUB-ACTIONS.md) — pure Ubuntu Linux cloud build (`build-kernel-linux.yml`) with automatic CN Xiaomi CDN firmware streaming.
+   - **Windows WSL2 Local Build**: [`docs/BUILD-WSL.md`](docs/BUILD-WSL.md) — exact `iig.cpp` PAC patch + Actions-identical firmware extraction + Windows `fastboot` flashing.
+   - **macOS (Xcode) Local Build**: [`docs/BUILD-MACOS-LOCAL.md`](docs/BUILD-MACOS-LOCAL.md) — replaces legacy 4 KiB `docs/MACOS-BUILD.md`.
+3. **Gate 2 — Local Qualcomm Firmware Extraction MUST Match Actions**:
+   - NEVER improvise or skip firmware blobs. Run `python3 scripts/fetch-xiaomi-firmware.py --rom cn --partitions bluetooth,modem,vendor,odm --out .cache/firmware` (MUST use `--rom cn` `OS2.0.8.0.VOZCNXM` for `nanosic/MCU_Upgrade.bin` + CN `devauth` TA), copy `.cache/firmware/uke-gpu` to `../UniXNU/.cache/firmware/uke-gpu`, and run `drivers/Ath12kWifi/tools/fetch-sources.py` + `drivers/QcomIris/tools/fetch-sources.py`.
+4. **Gate 3 — Skip First-Boot Setup Assistant & ASK User for Locale / Timezone / Admin Password**:
+   - Never leave a user stuck on macOS Setup Assistant. **Before configuring**, the AI MUST explicitly ask the user for: **(a) Admin password**, **(b) Timezone** (e.g. `Asia/Shanghai`), and **(c) Locale / Language** (e.g. `zh_CN`).
+   - Then write `/private/var/db/.AppleSetupDone` + `com.apple.SetupAssistant` skip keys, apply `systemsetup -settimezone`, `AppleLocale`/`AppleLanguages`, `dscl . -passwd /Users/unixnu "<PASS>"`, and `SecureToken` fix (exact commands in [`docs/BUILD-GITHUB-ACTIONS.md` Step 3](docs/BUILD-GITHUB-ACTIONS.md)).
+5. **Gate 4 — Mandatory Companion Apps (`UniXNU Updater` + `UniXNU Doctor`), Userland Component Install & Safari/AppCryptex Check (DO NOT SKIP)**:
+   - Flashing `boot.img` + `vendor_boot.img` **NEVER** installs userland components, and AI agents frequently forget to `launchctl bootstrap` daemons or mount `AppCryptex` (breaking Safari).
+   - After first boot and every update, you **MUST**:
+     1. Run `sudo python3 scripts/install-userland-components.py --apply` followed by `python3 scripts/check-userland-components.py --strict` until it exits `0` (verifies both files AND `launchctl print system/<label>`).
+     2. Install **`UniXNU Updater.app`** (`https://github.com/TongHuaQWQ/UniXNU-Updater/releases`) into `/Applications/` (for AppleAuthStore 4-piece stack & future wireless OTA).
+     3. Install **`UniXNU Doctor.app`** (`https://github.com/TongHuaQWQ/UniXNU-Doctor/releases` — or let `UniXNU Updater` auto-install it) into `/Applications/` and run `"/Applications/UniXNU Doctor.app/Contents/MacOS/UniXNUDoctor" --cli` to verify all 20 items (including Qualcomm blobs, loaded daemons, and **Safari / `AppCryptex` mount** at `/System/Volumes/Preboot/Cryptexes/App`).
+
+---
+
 ## 1. Project Overview & Architecture (UniXNU Format-2)
 
 `UniXNU-uke-macOS` is a **Format-2 UniXNU device repository** for `uke`:
