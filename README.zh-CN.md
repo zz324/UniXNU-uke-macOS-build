@@ -2,11 +2,11 @@
 
 > **当前主推版本：原生 16 KiB 页内核（2026-12-29 · Linux CI 8 分钟零排队真机全功能实证）** —— 基于 [UniXNU](https://github.com/UniXNU/UniXNU) 在 **Xiaomi Pad 7 / POCO Pad X1（`uke`，骁龙 7+ Gen 3 / SM7675，Adreno 732，支持 8 GB & 12 GB 内存版本）** 上通过 UEFI **裸机原生运行 macOS 27.3（`26C5035r`）**。**非模拟器、非远程桌面**，全部主力特性与性能突破均基于 **原生 16 KiB ARM64 页（`hw.pagesize = 16384`）**。
 >
-> 配套图形化更新器：[**UniXNU-Updater**](https://github.com/TongHuaQWQ/UniXNU-Updater)（免费开源，支持 8G/12G 自动识别、个人 Fork 云构建与历史回退）｜AI 助手必读指南：[**AGENTS.md**](AGENTS.md)
+> 必装配套软件：[**UniXNU-Updater**](https://github.com/TongHuaQWQ/UniXNU-Updater)（无线 OTA 更新器 + 用户态组件管家）＆ [**UniXNU-Doctor**](https://github.com/TongHuaQWQ/UniXNU-Doctor)（20 项驱动/用户态/Safari 挂载自检 + 一键生成 AI 补全教程）｜AI 助手必读指南：[**AGENTS.md**](AGENTS.md)
 >
 > **特别致谢**：衷心感谢 [**@Allenwdk**](https://github.com/Allenwdk) 在 [`Allenwdk/UniXNU-uke`](https://github.com/Allenwdk/UniXNU-uke)、[`Allenwdk/UniXNU-sm7675-common`](https://github.com/Allenwdk/UniXNU-sm7675-common) 与 [`Allenwdk/uefi-uke`](https://github.com/Allenwdk/uefi-uke) 上的开创性工作与持续开源贡献，以及 [**UniXNU**](https://github.com/UniXNU/UniXNU) 上游团队的底层架构支撑。
 
-[English (README.md)](README.md) · [AI Agent 指南 (AGENTS.md)](AGENTS.md) · [UniXNU 官方构建文档](https://unixnu.com/zh/building) · [设备仓规范](https://unixnu.com/zh/porting/device-repository)
+[English (README.md)](README.md) · [AI Agent 指南 (AGENTS.md)](AGENTS.md) · [🌟 云端构建主推指南](docs/BUILD-GITHUB-ACTIONS.md) · [WSL2 构建指南](docs/BUILD-WSL.md) · [macOS 本地构建指南](docs/BUILD-MACOS-LOCAL.md) · [UniXNU 官方构建文档](https://unixnu.com/zh/building)
 
 > [!IMPORTANT]
 > **不分发任何私有二进制资产**：本仓库仅包含开源板级配置、设备树、驱动/探针代码、构建脚本与补丁。Apple IPSW / KDK / trust cache / Data seed 以及高通签名固件（`gen71100`、modem、ADSP、WCN6750、蓝牙、传感器配置）必须由用户自行从设备或官方渠道本地提取，绝不提交至仓库。
@@ -37,7 +37,12 @@
 
 ---
 
-## 2. 出包与编译教程（云端 CI / AI Agent / 本地编译）
+## 2. 出包与编译教程（主推云端纯 Linux / WSL2 / macOS 本地）
+
+> **详细防跳步完整指南（含强制拉最新代码、高通固件流式提取、跳过首次欢迎页与用户态补齐）**：
+> - 🌟 **[GitHub Actions 纯 Linux 云端构建（主推首选，8 分钟零排队）](docs/BUILD-GITHUB-ACTIONS.md)**
+> - **[Windows WSL2 (Ubuntu) 本地构建方案](docs/BUILD-WSL.md)**
+> - **[macOS (Xcode) 本地构建方案](docs/BUILD-MACOS-LOCAL.md)**
 
 本仓库采用**内核与 GPU 驱动解耦**的双工作流架构，支持三种出包方式：
 
@@ -54,8 +59,16 @@
 3. **独立编译 GPU 插件**（Actions → **`build-nativemetal-v2`** → Run workflow）：
    - 留空参数即自动按 `feeds.toml` 锁定编译 **`TongHuaQWQ/NativeMetal@7035cd1`**（Adreno 732 V3b HW-VSC + PR #102 Mesa `ir3_spill` 修复）+ pinned Mesa `85fda3b36405`。
    - 几分钟即可在 Artifacts 下载 **`uke-nativemetal-v2`**（`NativeAdrenoMetalV2.bundle` + SHA-256），**后续仅升级 GPU 驱动时无需重编内核**。
-4. **设备端更新与组装**：
-   - 推荐配合免费开源更新器 [**UniXNU-Updater**](https://github.com/TongHuaQWQ/UniXNU-Updater)（默认支持 `build-kernel-linux.yml` 免排队云构建、独立更新 `NativeAdrenoMetalV2`、`hw.memsize` 自动识别 8G/12G、`trust-registry.json` 持久化 CDHash 与历史回退）。
+4. **⛔ 首次进系统必装配套软件与全部用户态组件（新手 & AI 切勿跳过！）**：
+   > 刷入 `boot.img` + `vendor_boot.img` **不会自动安装用户态组件**，跳过此步会导致四向旋转失效、GUI 管理员密码验证失败、无 Apple ID/App Store 或 Safari 无法打开。
+   - **必装软件 ① — [`UniXNU Updater.app`](https://github.com/TongHuaQWQ/UniXNU-Updater/releases)**：下载 `UniXNU-Updater-macos-arm64.zip` 解压拖入 `/Applications/`，打开后一键安装 **Apple ID / App Store / iCloud 套件**、全部热更用户态组件，并自动接收后续内核与 `UniXNU Doctor` 无线 OTA 更新。
+   - **必装软件 ② — [`UniXNU Doctor.app`](https://github.com/TongHuaQWQ/UniXNU-Doctor/releases)**（也可在 `UniXNU Updater` 中直接收到并一键安装）：打开自动执行 **20 项全栈深度自检**（含高通私有固件、LaunchDaemon 实际加载态、Safari `AppCryptex` 挂载与交互硬件测试），若缺驱动或用户态组件，一键导出脱敏诊断包与 **给 AI 的补全教程**。
+   - **必装用户态组件（终端一键补齐与严格体检）**：
+     ```sh
+     sudo python3 scripts/install-userland-components.py --apply
+     python3 scripts/check-userland-components.py --strict
+     ```
+   - **Safari 浏览器挂载检查**：若点击 Safari 无反应或软链接悬空，确认 `/Volumes/AppCryptex` 已绑定至 `/System/Volumes/Preboot/Cryptexes/App`（可用 `UniXNU Doctor` 一键检测并获取修复命令）。
 
 ---
 
