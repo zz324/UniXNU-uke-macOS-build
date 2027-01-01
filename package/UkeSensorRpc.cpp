@@ -21,6 +21,8 @@ extern "C" {
 int sheng_fw_open(const char *path, void **handle, uint64_t *size);
 int sheng_fw_read(void *handle, uint64_t offset, void *to, size_t length);
 void sheng_fw_close(void *handle);
+extern const uint8_t uke_sensor_pack_firmware[] __attribute__((weak));
+extern const uint32_t uke_sensor_pack_firmware_size __attribute__((weak));
 }
 
 namespace {
@@ -28,6 +30,7 @@ constexpr uint64_t kArenaPa = 0x9B300000ull; // camera_region@9b300000 (8 MiB no
 constexpr uint64_t kSmmuBase = 0x15000000ull;
 constexpr uint64_t kSmmuSize = 0x100000ull;
 constexpr const char *kPackPath = "/private/var/root/uke-sensors.pack";
+constexpr uint64_t kEmbeddedFallbackWaitMs = 15000ull;
 constexpr uint16_t kSensorSids[4] = {0x1004u, 0x1084u, 0x1044u, 0x1064u};
 
 IOLock *gLock = nullptr;
@@ -39,6 +42,8 @@ uint8_t *gBounce = nullptr;
 uint8_t *gShadow = nullptr;
 void *gPackHandle = nullptr;
 uint64_t gPackSize = 0;
+bool gUseEmbeddedPack = false;
+uint64_t gPackWaitStartMs = 0;
 SsrCore gCore;
 volatile int gCoreReady = 0;
 volatile int gEarlyLinkUp = 0;
@@ -139,14 +144,24 @@ int opPrepare(void *)
 int opPackSize(void *, uint64_t *size)
 {
     if (!size) return SsrPackError;
-    if (!gPackHandle) {
+    if (!gPackHandle && !gUseEmbeddedPack) {
+        if (!gPackWaitStartMs) gPackWaitStartMs = opNowMs(nullptr);
         uint64_t sz = 0;
         const int rc = sheng_fw_open(kPackPath, &gPackHandle, &sz);
-        if (rc != 0 || !gPackHandle) {
+        if (rc == 0 && gPackHandle) {
+            gPackSize = sz;
+        } else {
             gPackHandle = nullptr;
-            return SsrPackNotYet;
+            const uint32_t embeddedSize = (&uke_sensor_pack_firmware_size) ? uke_sensor_pack_firmware_size : 0u;
+            if (embeddedSize > 0 && (&uke_sensor_pack_firmware) &&
+                opNowMs(nullptr) - gPackWaitStartMs >= kEmbeddedFallbackWaitMs) {
+                gUseEmbeddedPack = true;
+                gPackSize = embeddedSize;
+                IOLog("UKE SSR: disk pack not found, using embedded sensor pack (%llu B)\n", gPackSize);
+            } else {
+                return SsrPackNotYet;
+            }
         }
-        gPackSize = sz;
     }
     *size = gPackSize;
     return SsrPackOk;
@@ -154,7 +169,12 @@ int opPackSize(void *, uint64_t *size)
 
 int opPackRead(void *, uint64_t offset, void *to, uint32_t length)
 {
-    if (!gPackHandle || !to || offset + length > gPackSize) return -1;
+    if (!to || offset + length > gPackSize) return -1;
+    if (gUseEmbeddedPack) {
+        memcpy(to, uke_sensor_pack_firmware + offset, length);
+        return 0;
+    }
+    if (!gPackHandle) return -1;
     return sheng_fw_read(gPackHandle, offset, to, length);
 }
 
