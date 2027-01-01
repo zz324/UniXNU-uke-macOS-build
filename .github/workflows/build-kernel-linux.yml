@@ -253,6 +253,20 @@ jobs:
           key: uke-xiaomi-firmware-UniXNU-uke-v4-cn
           restore-keys: uke-xiaomi-firmware-UniXNU-uke-
 
+      - name: Keep the extracted sensor pack out of the prelink (fork carrier fix for d135a21d8f)
+        # Upstream d135a21d8f embeds .cache/firmware/sensors/uke-sensors.pack (148,049 B) into the
+        # kernel's __DATA_CONST,__const. The native __DATA_CONST then needs 0x1e0000 B while Apple's
+        # 26C5035r kernelcache leaves only 0x1cea68 B before the first retained kext const, so the
+        # XnuPrelink layout aborts (short by 0x11598). Hide the pack so the build stays prelinkable;
+        # the kernel still carries the SensorsRpc empty-pack guard, the UkeSensorRpc disk-pack path
+        # (/private/var/root/uke-sensors.pack) and the battery fixes.
+        run: |
+          f=UniXNU-uke/.cache/firmware/sensors/uke-sensors.pack
+          if [ -f "$f" ]; then
+            mv "$f" "$f.hidden-for-prelink"
+            echo "hid $f ($(stat -c%s "$f.hidden-for-prelink") bytes) from the embedded sensor pack step"
+          fi
+
       - name: Expose A732 GPU firmware to core checkout path
         run: |
           if [ -d UniXNU-uke/.cache/firmware/uke-gpu ]; then
@@ -537,3 +551,4 @@ jobs:
     uses: ./.github/workflows/build-apple-auth-store.yml
     with:
       pagesize: '16384'
+
