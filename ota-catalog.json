@@ -37,6 +37,20 @@
       "channels": ["stable", "fast"]
     },
     {
+      "id": "unixnu-doctor",
+      "name": "UniXNU Doctor（驱动自检与 AI 助手）",
+      "kind": "app_zip",
+      "category": "companion_app",
+      "repo": "TongHuaQWQ/UniXNU-Doctor",
+      "source": "release_latest",
+      "asset_name": "UniXNU-Doctor-macos-arm64.zip",
+      "sig_asset_name": "UniXNU-Doctor-macos-arm64.zip.sig",
+      "install_path": "/Applications/UniXNU Doctor.app",
+      "sf_symbol": "stethoscope.circle.fill",
+      "description": "19 项深度驱动自检、交互硬件测试实验室与 AI 驱动补全任务书生成器",
+      "channels": ["stable", "fast"]
+    },
+    {
       "id": "apple-auth-store",
       "name": "Apple ID / App Store / iCloud 套件",
       "version": "0.0.1",
