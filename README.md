@@ -2,11 +2,11 @@
 
 > **Primary Recommended Target: Native 16 KiB Pages (2026-12-29 · 8-Min Zero-Queue Linux CI Hardware-Verified)** — Bare-metal native **macOS 27.3 ("Golden Gate", `26C5035r`)** on **Xiaomi Pad 7 / POCO Pad X1 (`uke`, Qualcomm SM7675 / Snapdragon 7+ Gen 3, Adreno 732, 8 GB & 12 GB RAM SKUs)** via UEFI & [UniXNU](https://github.com/UniXNU/UniXNU). **Not an emulator or remote desktop** — macOS boots and runs natively on Snapdragon silicon with **16 KiB ARM64 pages (`hw.pagesize = 16384`)**.
 >
-> Companion Updater: [**UniXNU-Updater**](https://github.com/TongHuaQWQ/UniXNU-Updater) (free & open-source, 8G/12G auto-detect, personal Fork CI builds & rollback) · AI Coding Assistant Guide: [**AGENTS.md**](AGENTS.md)
+> Mandatory Companion Apps: [**UniXNU-Updater**](https://github.com/TongHuaQWQ/UniXNU-Updater) (wireless OTA updater & userland manager) & [**UniXNU-Doctor**](https://github.com/TongHuaQWQ/UniXNU-Doctor) (20-item driver/userland/Safari mount diagnostics + AI repair prompt generator) · AI Coding Assistant Guide: [**AGENTS.md**](AGENTS.md)
 >
 > **Special Thanks:** Deep thanks to [**@Allenwdk**](https://github.com/Allenwdk) for pioneering and maintaining [`Allenwdk/UniXNU-uke`](https://github.com/Allenwdk/UniXNU-uke), [`Allenwdk/UniXNU-sm7675-common`](https://github.com/Allenwdk/UniXNU-sm7675-common), and [`Allenwdk/uefi-uke`](https://github.com/Allenwdk/uefi-uke), as well as the upstream [**UniXNU**](https://github.com/UniXNU/UniXNU) project.
 
-[中文文档 (README.zh-CN.md)](README.zh-CN.md) · [AI Agent Guide (AGENTS.md)](AGENTS.md) · [UniXNU Official Building Guide](https://unixnu.com/building) · [Device Repository Spec](https://unixnu.com/porting/device-repository)
+[中文文档 (README.zh-CN.md)](README.zh-CN.md) · [AI Agent Guide (AGENTS.md)](AGENTS.md) · [🌟 Cloud Linux CI Guide](docs/BUILD-GITHUB-ACTIONS.md) · [WSL2 Guide](docs/BUILD-WSL.md) · [macOS Local Guide](docs/BUILD-MACOS-LOCAL.md) · [UniXNU Building Guide](https://unixnu.com/building)
 
 > [!IMPORTANT]
 > **No Proprietary Assets Distributed:** This repository contains **only** board configuration, device trees, open-source drivers/probes, build scripts, and patches. Apple IPSW / KDK / trust cache / Data seed and Qualcomm signed firmware binaries (`gen71100`, modem, ADSP, WCN6750, sensors) must be supplied locally from your own device/Apple downloads and are never committed to any repository.
@@ -36,7 +36,12 @@
 
 ---
 
-## 2. Build & Packaging Guide (GitHub CI / AI Agent / Local Build)
+## 2. Build & Packaging Guide (Cloud Linux CI / WSL2 / macOS Local)
+
+> **Step-by-step anti-skip guides (mandatory latest pull, Actions-style Qualcomm firmware extraction, skip Setup Assistant + locale/timezone/password prompt, mandatory userland check)**:
+> - 🌟 **[GitHub Actions Pure Linux Cloud Build (Recommended — ~8 min, zero queue)](docs/BUILD-GITHUB-ACTIONS.md)**
+> - **[Windows WSL2 (Ubuntu) Local Build Guide](docs/BUILD-WSL.md)**
+> - **[macOS (Xcode) Local Build Guide](docs/BUILD-MACOS-LOCAL.md)**
 
 This repository decouples the **16 KiB XNU kernel** and **`NativeAdrenoMetalV2` GPU plugin** into independent workflows so either can be built or updated without rebuilding the other.
 
@@ -52,8 +57,16 @@ Fork this repository and enable **Actions** to build both components (stock Xiao
 2. **Build `NativeAdrenoMetalV2` GPU Plugin** (Actions → **`build-nativemetal-v2`** → Run workflow):
    - Leave inputs blank to build the `feeds.toml`-pinned **`TongHuaQWQ/NativeMetal@7035cd1`** (Adreno 732 V3b HW-VSC + PR #102 Mesa `ir3_spill` fix) + pinned Mesa `85fda3b36405`.
    - Downloads artifact **`uke-nativemetal-v2`** (`NativeAdrenoMetalV2.bundle` + SHA-256) in a few minutes without rebuilding XNU.
-3. **On-Device Updates & Rollback**:
-   - Use the free open-source companion app [**UniXNU-Updater**](https://github.com/TongHuaQWQ/UniXNU-Updater) (defaults to zero-queue `build-kernel-linux.yml`, independent `NativeAdrenoMetalV2` updates, 8/12 GB auto-detection, persistent `trust-registry.json` CDHash management & rollback).
+3. **⛔ Mandatory Post-Install Companion Apps & Userland Components (DO NOT SKIP)**:
+   > Flashing `boot.img` + `vendor_boot.img` **NEVER** installs userland components. Skipping this step causes missing auto-rotation, broken GUI admin password auth, missing Apple ID/App Store, or a broken Safari symlink.
+   - **Required App 1 — [`UniXNU Updater.app`](https://github.com/TongHuaQWQ/UniXNU-Updater/releases)**: Download `UniXNU-Updater-macos-arm64.zip` into `/Applications/`. Use it to install the **Apple ID / App Store / iCloud stack**, hot userland updates, and receive future wireless OTA updates (including `UniXNU Doctor`).
+   - **Required App 2 — [`UniXNU Doctor.app`](https://github.com/TongHuaQWQ/UniXNU-Doctor/releases)** (also auto-delivered via `UniXNU Updater`): Runs a **20-item full-stack health check** (Qualcomm blobs, `launchd` daemon load state, Safari `AppCryptex` mount, interactive hardware lab) and exports a redacted diagnostic `.zip` + ready-to-paste **AI Driver Completion Prompt**.
+   - **Required Userland Components (One-Command Install & Strict Check)**:
+     ```sh
+     sudo python3 scripts/install-userland-components.py --apply
+     python3 scripts/check-userland-components.py --strict
+     ```
+   - **Safari / `AppCryptex` Mount Check**: Verify `/Applications/Safari.app` resolves cleanly (if `AppCryptex` stays mounted at `/Volumes/AppCryptex` instead of `/System/Volumes/Preboot/Cryptexes/App`, Safari will not open — `UniXNU Doctor` detects this automatically).
 
 ---
 
