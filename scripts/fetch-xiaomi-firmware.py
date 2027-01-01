@@ -58,6 +58,88 @@ EXACT_TARGETS = {
 
 DEVAUTH_RE = re.compile(r"^devauth\.(mdt|b[0-9]{2})$")
 
+# Static SM7675 / Xiaomi Pad 7 (uke) sysfs and empty persist skeleton needed by
+# ADSP's sns_registry_4 when booting without a device-extracted persist dump.
+SENSOR_SOC0_FILES: dict[str, bytes] = {
+    "/sys/devices/soc0/hw_platform": b"QRD\n",
+    "/sys/devices/soc0/platform_subtype": b"Unknown\n",
+    "/sys/devices/soc0/platform_subtype_id": b"0\n",
+    "/sys/devices/soc0/platform_version": b"65536\n",
+    "/sys/devices/soc0/revision": b"1.0\n",
+    "/sys/devices/soc0/soc_id": b"614\n",
+}
+SENSOR_PERSIST_FILES: dict[str, bytes] = {
+    "/mnt/vendor/persist/sensors/registry/file1": b"0\n",
+    "/mnt/vendor/persist/sensors/registry/file2": b"0\n",
+}
+SENSOR_EXTRA_DIRS: tuple[str, ...] = (
+    "/mnt/vendor/persist/sensors/registry/registry",
+    "/mnt/vendor/persist/sensors/registry/config",
+)
+
+
+def build_sensor_pack(sensor_files: dict[str, bytes], out_path: Path) -> int:
+    """Pack extracted vendor/odm sensor configs into a SensorsPack.h SSCPACK1 blob."""
+    files: dict[str, bytes] = {}
+    files.update(SENSOR_SOC0_FILES)
+    files.update(SENSOR_PERSIST_FILES)
+    files.update(sensor_files)
+
+    dirs: set[str] = {"/"}
+    for p in list(files.keys()) + list(SENSOR_EXTRA_DIRS):
+        parts = [seg for seg in p.strip("/").split("/") if seg]
+        if p in SENSOR_EXTRA_DIRS:
+            cur = ""
+            for seg in parts:
+                cur += "/" + seg
+                dirs.add(cur)
+        else:
+            cur = ""
+            for seg in parts[:-1]:
+                cur += "/" + seg
+                dirs.add(cur)
+
+    # Entries must be strictly sorted by unsigned UTF-8 byte order (SensorsPack.c compare()).
+    all_entries: list[tuple[str, bool, bytes]] = []
+    for d in dirs:
+        all_entries.append((d, True, b""))
+    for path, content in files.items():
+        all_entries.append((path, False, content))
+    all_entries.sort(key=lambda item: item[0].encode("utf-8"))
+
+    names_buf = bytearray()
+    name_offsets: list[int] = []
+    for path, _is_dir, _content in all_entries:
+        name_offsets.append(len(names_buf))
+        names_buf.extend(path.encode("utf-8"))
+        names_buf.append(0)
+
+    count = len(all_entries)
+    names_len = len(names_buf)
+    header_size = 32
+    table_size = count * 24
+    data_offset = header_size + table_size + names_len
+
+    table_buf = bytearray()
+    data_buf = bytearray()
+    cur_off = data_offset
+    for (_path, is_dir, content), noff in zip(all_entries, name_offsets):
+        if is_dir:
+            table_buf.extend(struct.pack("<QQII", 0, 0, noff, 1))
+        else:
+            sz = len(content)
+            table_buf.extend(struct.pack("<QQII", cur_off, sz, noff, 0))
+            data_buf.extend(content)
+            cur_off += sz
+
+    total_size = cur_off
+    checksum = (sum(table_buf) + sum(names_buf)) & 0xFFFFFFFF
+    header = struct.pack("<8sIIQII", b"SSCPACK1", count, names_len, total_size, checksum, 0)
+
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_bytes(header + table_buf + names_buf + data_buf)
+    return count
+
 
 def target_relpath(filename: str) -> str | None:
     if filename in EXACT_TARGETS:
@@ -354,7 +436,26 @@ def _extract_fat(img: Path, temp_dir: Path, out_root: Path, collected: dict[str,
         tmp_out.unlink(missing_ok=True)
 
 
-def _extract_erofs(img: Path, temp_dir: Path, out_root: Path, collected: dict[str, Path]) -> None:
+def _collect_sensor_file(
+    part_name: str, rel_posix: str, src: Path, sensor_files: dict[str, bytes]
+) -> None:
+    rel_clean = rel_posix.lstrip("/")
+    if part_name == "vendor":
+        if rel_clean == "etc/sensors/sns_reg_config" or rel_clean.startswith("etc/sensors/config/"):
+            sensor_files["/vendor/" + rel_clean] = src.read_bytes()
+    elif part_name == "odm":
+        if rel_clean.startswith("etc/sensors/config/"):
+            sensor_files["/odm/" + rel_clean] = src.read_bytes()
+
+
+def _extract_erofs(
+    img: Path,
+    temp_dir: Path,
+    out_root: Path,
+    collected: dict[str, Path],
+    part_name: str,
+    sensor_files: dict[str, bytes],
+) -> None:
     fsck = shutil.which("fsck.erofs")
     if not fsck:
         raise SystemExit("erofs-utils (fsck.erofs) is required to extract EROFS partitions")
@@ -373,6 +474,9 @@ def _extract_erofs(img: Path, temp_dir: Path, out_root: Path, collected: dict[st
         for p in extract_dir.rglob("*"):
             if p.is_file():
                 _copy_if_wanted(p, out_root, collected)
+                if part_name in ("vendor", "odm"):
+                    rel_posix = p.relative_to(extract_dir).as_posix()
+                    _collect_sensor_file(part_name, rel_posix, p, sensor_files)
     finally:
         shutil.rmtree(extract_dir, ignore_errors=True)
 
@@ -407,12 +511,17 @@ def _extract_ext4(img: Path, temp_dir: Path, out_root: Path, collected: dict[str
 
 
 def extract_partition_firmware(
-    img: Path, temp_dir: Path, out_root: Path, collected: dict[str, Path]
+    img: Path,
+    temp_dir: Path,
+    out_root: Path,
+    collected: dict[str, Path],
+    part_name: str,
+    sensor_files: dict[str, bytes],
 ) -> None:
     with open(img, "rb") as f:
         head = f.read(2048)
     if len(head) >= 1028 and struct.unpack_from("<I", head, 1024)[0] == 0xE0F5E1E2:
-        _extract_erofs(img, temp_dir, out_root, collected)
+        _extract_erofs(img, temp_dir, out_root, collected, part_name, sensor_files)
     elif len(head) >= 1082 and struct.unpack_from("<H", head, 1080)[0] == 0xEF53:
         _extract_ext4(img, temp_dir, out_root, collected)
     elif len(head) >= 512 and (
@@ -498,6 +607,7 @@ def main() -> None:
     print(f"payload.bin v{version} (block_size={block_size}, {len(partitions)} partitions)")
 
     collected: dict[str, Path] = {}
+    sensor_files: dict[str, bytes] = {}
     workdir = Path(tempfile.mkdtemp(prefix="uke-xiaomi-fw-"))
     try:
         for part in want_parts:
@@ -509,13 +619,24 @@ def main() -> None:
                 download_partition(
                     source, data_base, block_size, part, partitions[part], part_img, args.workers
                 )
-                extract_partition_firmware(part_img, workdir, out_root, collected)
+                extract_partition_firmware(
+                    part_img, workdir, out_root, collected, part, sensor_files
+                )
             finally:
                 # Immediately reclaim disk space after each partition.
                 part_img.unlink(missing_ok=True)
     finally:
         # Always remove every temporary ROM/partition file.
         shutil.rmtree(workdir, ignore_errors=True)
+
+    if "/vendor/etc/sensors/sns_reg_config" in sensor_files:
+        pack_path = out_root / "sensors/uke-sensors.pack"
+        entry_count = build_sensor_pack(sensor_files, pack_path)
+        collected["sensors/uke-sensors.pack"] = pack_path
+        print(
+            f"[sensors] packed {len(sensor_files)} ROM config file(s) "
+            f"({entry_count} SSCPACK1 entries, {pack_path.stat().st_size} B) -> {pack_path}"
+        )
 
     print(f"\nExtracted {len(collected)} firmware file(s) into {out_root}:")
     for rel in sorted(collected):
