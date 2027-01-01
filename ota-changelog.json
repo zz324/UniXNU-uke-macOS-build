@@ -30,6 +30,7 @@
       "id": "rotation-plist",
       "name": "旋转守护配置 (com.uke.rotationsync)",
       "version": "0.0.1",
+      "tier": "recommended",
       "kind": "file",
       "category": "rotation",
       "url": "https://raw.githubusercontent.com/TongHuaQWQ/UniXNU-uke-macOS/main/tools/rotationsync/com.uke.rotationsync.plist",
@@ -38,12 +39,13 @@
       "install_path": "/Library/LaunchDaemons/com.uke.rotationsync.plist",
       "mode": "0644",
       "ed25519_sig": "uxsig1:jib9opfQcH+AlK8r1YzOG1UsCgzVNnj6FpQAYlYgt/4HaNU//1eaIr/lCgo8LezWL3PWfd7BscBExaZLU1LCCw==",
-      "notes": "首次通过 OTA 安装时 LaunchDaemon 需重启后加载；后续更新直接 kickstart。 用户态组件热更新（SHA-256 + Ed25519 已签名）。"
+      "notes": "首次安装自动 bootstrap + kickstart 立即生效。 用户态组件热更新（SHA-256 + Ed25519 已签名）。"
     },
     {
       "id": "rotation-bin",
       "name": "四向自动旋转 (uke-rotationsync)",
       "version": "0.0.1",
+      "tier": "recommended",
       "kind": "file",
       "category": "rotation",
       "url": "https://raw.githubusercontent.com/TongHuaQWQ/UniXNU-uke-macOS/main/prebuilt/userland/uke-rotationsync",
@@ -52,13 +54,14 @@
       "install_path": "/usr/local/bin/uke-rotationsync",
       "mode": "0755",
       "ed25519_sig": "uxsig1:mLNLaK17wPZ6mVTPfp6fvR6s+ut6zbk4GssRw6hP6RMwODS+goqUY3BB/wudP+XcZ5hmefY04USHG/2vRnEKBQ==",
-      "notes": "首次通过 OTA 安装时 LaunchDaemon 需重启后加载；后续更新直接 kickstart。 用户态组件热更新（SHA-256 + Ed25519 已签名）。",
+      "notes": "首次安装自动 bootstrap + kickstart 立即生效。 用户态组件热更新（SHA-256 + Ed25519 已签名）。",
       "restart_service": "system/com.uke.rotationsync"
     },
     {
       "id": "sep-sync-plist",
       "name": "SEP 同步守护配置 (com.uke.sep-sync)",
       "version": "0.0.1",
+      "tier": "required",
       "kind": "file",
       "category": "sep",
       "url": "https://raw.githubusercontent.com/TongHuaQWQ/UniXNU-uke-macOS/main/tools/sep/com.uke.sep-sync.plist",
@@ -67,12 +70,13 @@
       "install_path": "/Library/LaunchDaemons/com.uke.sep-sync.plist",
       "mode": "0644",
       "ed25519_sig": "uxsig1:SLsCf7dmuiMffZrizGMzom2BByHSH9/O58upUNj6/051KlBLAZSAHbRAjM3zCng2TexfvS3W4j94NpuTFVYzDg==",
-      "notes": "首次通过 OTA 安装时 LaunchDaemon 需重启后加载；后续更新直接 kickstart。 用户态组件热更新（SHA-256 + Ed25519 已签名）。"
+      "notes": "acm=3 sep=3 必装，缺失将导致 GUI 管理员密码校验失败。 用户态组件热更新（SHA-256 + Ed25519 已签名）。"
     },
     {
       "id": "sep-sync-bin",
       "name": "MinimalAppleSEP 密码同步 (uke-sep-tool)",
       "version": "0.0.1",
+      "tier": "required",
       "kind": "file",
       "category": "sep",
       "url": "https://raw.githubusercontent.com/TongHuaQWQ/UniXNU-uke-macOS/main/prebuilt/userland/uke-sep-tool",
@@ -81,13 +85,14 @@
       "install_path": "/usr/local/bin/uke-sep-tool",
       "mode": "0755",
       "ed25519_sig": "uxsig1:Pjj05/vbwO8IzMYjCeF0FN7nyQ7uGSbGxprEc3REyI5R79KSKlf68SHyoZxu/2NOEbChoEIL500QjNwql5OpAA==",
-      "notes": "首次通过 OTA 安装时 LaunchDaemon 需重启后加载；后续更新直接 kickstart。 用户态组件热更新（SHA-256 + Ed25519 已签名）。",
+      "notes": "acm=3 sep=3 必装，缺失将导致 GUI 管理员密码校验失败。 用户态组件热更新（SHA-256 + Ed25519 已签名）。",
       "restart_service": "system/com.uke.sep-sync"
     },
     {
       "id": "gunyah-linux",
       "name": "Gunyah Linux 启动脚本 (uke-linux)",
       "version": "0.0.1",
+      "tier": "optional",
       "kind": "file",
       "category": "gunyah",
       "url": "https://raw.githubusercontent.com/TongHuaQWQ/UniXNU-uke-macOS/main/tools/gunyah/uke-linux",
@@ -102,6 +107,7 @@
       "id": "gunyah-vmm",
       "name": "Gunyah EL2 VMM (uke-vmm)",
       "version": "0.0.1",
+      "tier": "optional",
       "kind": "file",
       "category": "gunyah",
       "url": "https://raw.githubusercontent.com/TongHuaQWQ/UniXNU-uke-macOS/main/prebuilt/userland/uke-vmm",
@@ -116,6 +122,7 @@
       "id": "dynamic-island-setup",
       "name": "灵动岛自补丁工具 (uke-island-setup)",
       "version": "0.0.1",
+      "tier": "recommended",
       "kind": "file",
       "category": "npu",
       "url": "https://raw.githubusercontent.com/TongHuaQWQ/UniXNU-uke-macOS/main/prebuilt/userland/uke-island-setup",
@@ -129,7 +136,8 @@
     {
       "id": "dynamic-island-bind-mount",
       "name": "灵动岛 bindfs 挂载器 (uke-bind-mount)",
-      "version": "0.0.1",
+      "version": "0.0.2",
+      "tier": "recommended",
       "kind": "file",
       "category": "npu",
       "url": "https://raw.githubusercontent.com/TongHuaQWQ/UniXNU-uke-macOS/main/prebuilt/userland/uke-bind-mount",
@@ -138,12 +146,13 @@
       "install_path": "/private/var/ngpu/npu/bin/uke-bind-mount",
       "mode": "0755",
       "ed25519_sig": "uxsig1:XJ8qhkGLH6efB0Y0k2jCs2cAGuftdOPywgY4qgE99LiNTwxqkf//fNwcSfQJrfAxFmOrnHhcyY7cHkFoAQLvDw==",
-      "notes": "热更新；该二进制带 com.apple.private.bindfs-allow，CDHash 必须已在 trustcache 中（r24 已知 CDHash 181683a7fbc26a77e24c1034a867243a8915e032）。 用户态组件热更新（SHA-256 + Ed25519 已签名）。"
+      "notes": "自动登记 CDHash（181683a7...）至 trust-registry.json 并在 UniXNU Updater >= v0.4.12 中自动重封备用槽 TrustCache，重启生效。 用户态组件热更新（SHA-256 + Ed25519 已签名）。"
     },
     {
       "id": "dynamic-island-plist",
       "name": "灵动岛守护配置 (org.unixnu.dynamic-island)",
       "version": "0.0.1",
+      "tier": "recommended",
       "kind": "file",
       "category": "npu",
       "url": "https://raw.githubusercontent.com/TongHuaQWQ/UniXNU-uke-macOS/main/tools/dynamic-island/org.unixnu.dynamic-island.plist",
@@ -152,7 +161,7 @@
       "install_path": "/Library/LaunchDaemons/org.unixnu.dynamic-island.plist",
       "mode": "0644",
       "ed25519_sig": "uxsig1:ypHgjAFHwjDgK0T7orQKPgySGOFOq+2FZBGMYaHHnoD9yF306OYV9yQDmKB8k+IvKevQ1/7pRPi7M4ZKEbGQDQ==",
-      "notes": "首次安装后重启时由 launchd 加载；之后由灵岛守护运行。 用户态组件热更新（SHA-256 + Ed25519 已签名）。"
+      "notes": "首次安装自动 bootstrap，配套 TrustCache 生效后由灵动岛守护运行。 用户态组件热更新（SHA-256 + Ed25519 已签名）。"
     }
   ]
 }
