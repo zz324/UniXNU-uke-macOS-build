@@ -1236,6 +1236,8 @@ int ssr_core_step(SsrCore *c)
         }
         c->pack_done = 1;
         c->status.stage = SsrStPack;
+        if (!c->pack.count)
+            return stop(c, SsrStPack, SSR_EFAILED, "no sensor pack; skipping attach to keep ADSP alive");
         c->phase = PhaseAttach;
         return 1;
     }
