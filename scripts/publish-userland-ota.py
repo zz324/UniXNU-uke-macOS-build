@@ -29,46 +29,46 @@ def load_sign_ota():
     return mod
 
 
-# repo-relative path, id, version, display name, install path, mode, restart_service, category, note
+# repo-relative path, id, version, tier, display name, install path, mode, restart_service, category, note
+# tier: required | recommended | optional (matches userland-components.json; drives Updater missing-component health check)
 # Bump a component's individual SemVer (e.g. 0.0.1 -> 0.0.2) whenever its binary/plist changes.
 PACKAGES = [
-    ("tools/rotationsync/com.uke.rotationsync.plist", "rotation-plist", "0.0.1",
+    ("tools/rotationsync/com.uke.rotationsync.plist", "rotation-plist", "0.0.1", "recommended",
      "旋转守护配置 (com.uke.rotationsync)",
      "/Library/LaunchDaemons/com.uke.rotationsync.plist", "0644", "", "rotation",
-     "首次通过 OTA 安装时 LaunchDaemon 需重启后加载；后续更新直接 kickstart。"),
-    ("prebuilt/userland/uke-rotationsync", "rotation-bin", "0.0.1",
+     "首次安装自动 bootstrap + kickstart 立即生效。"),
+    ("prebuilt/userland/uke-rotationsync", "rotation-bin", "0.0.1", "recommended",
      "四向自动旋转 (uke-rotationsync)",
      "/usr/local/bin/uke-rotationsync", "0755", "system/com.uke.rotationsync", "rotation",
-     "首次通过 OTA 安装时 LaunchDaemon 需重启后加载；后续更新直接 kickstart。"),
-    ("tools/sep/com.uke.sep-sync.plist", "sep-sync-plist", "0.0.1",
+     "首次安装自动 bootstrap + kickstart 立即生效。"),
+    ("tools/sep/com.uke.sep-sync.plist", "sep-sync-plist", "0.0.1", "required",
      "SEP 同步守护配置 (com.uke.sep-sync)",
      "/Library/LaunchDaemons/com.uke.sep-sync.plist", "0644", "", "sep",
-     "首次通过 OTA 安装时 LaunchDaemon 需重启后加载；后续更新直接 kickstart。"),
-    ("prebuilt/userland/uke-sep-tool", "sep-sync-bin", "0.0.1",
+     "acm=3 sep=3 必装，缺失将导致 GUI 管理员密码校验失败。"),
+    ("prebuilt/userland/uke-sep-tool", "sep-sync-bin", "0.0.1", "required",
      "MinimalAppleSEP 密码同步 (uke-sep-tool)",
      "/usr/local/bin/uke-sep-tool", "0755", "system/com.uke.sep-sync", "sep",
-     "首次通过 OTA 安装时 LaunchDaemon 需重启后加载；后续更新直接 kickstart。"),
-    ("tools/gunyah/uke-linux", "gunyah-linux", "0.0.1",
+     "acm=3 sep=3 必装，缺失将导致 GUI 管理员密码校验失败。"),
+    ("tools/gunyah/uke-linux", "gunyah-linux", "0.0.1", "optional",
      "Gunyah Linux 启动脚本 (uke-linux)",
      "/usr/local/bin/uke-linux", "0755", "", "gunyah",
      "纯用户态脚本，热更新。"),
-    ("prebuilt/userland/uke-vmm", "gunyah-vmm", "0.0.1",
+    ("prebuilt/userland/uke-vmm", "gunyah-vmm", "0.0.1", "optional",
      "Gunyah EL2 VMM (uke-vmm)",
      "/usr/local/bin/uke-vmm", "0755", "", "gunyah",
      "纯用户态 VMM，热更新。"),
-    ("prebuilt/userland/uke-island-setup", "dynamic-island-setup", "0.0.1",
+    ("prebuilt/userland/uke-island-setup", "dynamic-island-setup", "0.0.1", "recommended",
      "灵动岛自补丁工具 (uke-island-setup)",
      "/private/var/ngpu/npu/bin/uke-island-setup", "0755", "", "npu",
      "纯用户态工具，热更新。"),
-    ("prebuilt/userland/uke-bind-mount", "dynamic-island-bind-mount", "0.0.1",
+    ("prebuilt/userland/uke-bind-mount", "dynamic-island-bind-mount", "0.0.2", "recommended",
      "灵动岛 bindfs 挂载器 (uke-bind-mount)",
      "/private/var/ngpu/npu/bin/uke-bind-mount", "0755", "", "npu",
-     "热更新；该二进制带 com.apple.private.bindfs-allow，CDHash 必须已在 "
-     "trustcache 中（r24 已知 CDHash 181683a7fbc26a77e24c1034a867243a8915e032）。"),
-    ("tools/dynamic-island/org.unixnu.dynamic-island.plist", "dynamic-island-plist", "0.0.1",
+     "自动登记 CDHash（181683a7...）至 trust-registry.json 并在 UniXNU Updater >= v0.4.12 中自动重封备用槽 TrustCache，重启生效。"),
+    ("tools/dynamic-island/org.unixnu.dynamic-island.plist", "dynamic-island-plist", "0.0.1", "recommended",
      "灵动岛守护配置 (org.unixnu.dynamic-island)",
      "/Library/LaunchDaemons/org.unixnu.dynamic-island.plist", "0644", "", "npu",
-     "首次安装后重启时由 launchd 加载；之后由灵岛守护运行。"),
+     "首次安装自动 bootstrap，配套 TrustCache 生效后由灵动岛守护运行。"),
 ]
 
 
@@ -97,7 +97,7 @@ def main() -> int:
         data["latest"]["required_userland"] = []
 
     items = []
-    for rel, item_id, comp_ver, name, install_path, mode, svc, category, note in PACKAGES:
+    for rel, item_id, comp_ver, tier, name, install_path, mode, svc, category, note in PACKAGES:
         path = ROOT / rel
         if not path.is_file():
             raise SystemExit(f"missing file: {path}")
@@ -109,6 +109,7 @@ def main() -> int:
             "id": item_id,
             "name": name,
             "version": ver,
+            "tier": tier,
             "kind": "file",
             "category": category,
             "url": url,
