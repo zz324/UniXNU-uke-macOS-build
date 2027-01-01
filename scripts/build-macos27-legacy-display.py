@@ -796,8 +796,35 @@ if (KITS / 'AdspProbe.cpp').is_file() and (remoteproc / 'Sm7675RemoteProc.cpp').
         compile_c(KITS / (stem + '.c'), BATT_OUT / (stem + '.o'), rp_inc)
         extra_objects.append(BATT_OUT / (stem + '.o'))
     if (KITS / 'UkeSensorRpc.cpp').is_file():
+        sp_candidates = [
+            device_root / '.cache/firmware/sensors/uke-sensors.pack',
+            ROOT / '.cache/firmware/sensors/uke-sensors.pack',
+            Path('/home/tonghua/Code/mcOS/work/firmware/sensors/uke-sensors.pack'),
+        ]
+        sp_bin = next((p for p in sp_candidates if p.is_file()), None)
+        sp_bytes = sp_bin.read_bytes() if sp_bin else b''
+        sp_c = BATT_OUT / 'UkeSensorPackFirmware.c'
+        if sp_bytes:
+            hex_rows = [', '.join(f'0x{b:02x}' for b in sp_bytes[i:i + 16]) for i in range(0, len(sp_bytes), 16)]
+            sp_c.write_text(
+                '#include <stdint.h>\n'
+                '__attribute__((section("__DATA_CONST,__const")))\n'
+                f'const uint8_t uke_sensor_pack_firmware[{len(sp_bytes)}] = {{\n  ' + ',\n  '.join(hex_rows) + '\n};\n'
+                '__attribute__((section("__DATA_CONST,__const")))\n'
+                f'const uint32_t uke_sensor_pack_firmware_size = {len(sp_bytes)}u;\n'
+            )
+        else:
+            sp_c.write_text(
+                '#include <stdint.h>\n'
+                '__attribute__((section("__DATA_CONST,__const")))\n'
+                'const uint8_t uke_sensor_pack_firmware[1] = {0};\n'
+                '__attribute__((section("__DATA_CONST,__const")))\n'
+                'const uint32_t uke_sensor_pack_firmware_size = 0u;\n'
+            )
+        compile_c(sp_c, BATT_OUT / 'UkeSensorPackFirmware.o')
         compile_cpp(KITS / 'UkeSensorRpc.cpp', BATT_OUT / 'UkeSensorRpc.o', rp_inc)
-        extra_objects.append(BATT_OUT / 'UkeSensorRpc.o')
+        extra_objects += [BATT_OUT / 'UkeSensorPackFirmware.o', BATT_OUT / 'UkeSensorRpc.o']
+        print(f'Sensors(FastRPC): compiled UkeSensorRpc, embedded_pack={len(sp_bytes)} B')
     if (KITS / 'UkeAudioProbe.cpp').is_file():
         compile_cpp(KITS / 'UkeAudioProbe.cpp', BATT_OUT / 'UkeAudioProbe.o', ('-Oz', *rp_inc))
         extra_objects.append(BATT_OUT / 'UkeAudioProbe.o')
