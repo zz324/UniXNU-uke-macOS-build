@@ -239,7 +239,7 @@ static void check_charger_control(ShengBattmgr *b)
     }
 
     /* 1. Clear accidental input_suspend when external power is connected (skip when charge limit active) */
-    if (!b->charge_limit_pct && HAS(BmInputSuspend) && V(BmInputSuspend) != 0 && b->suspend_tries < 2) {
+    if (!b->charge_limit_active && HAS(BmInputSuspend) && V(BmInputSuspend) != 0 && b->suspend_tries < 2) {
         b->set_opcode = SHENG_BATTMGR_OP_BOARD_SET;
         b->set_property = 0x35u;
         b->set_value = 0u;
