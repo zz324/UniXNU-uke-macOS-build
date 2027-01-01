@@ -35,7 +35,7 @@ jobs:
     uses: ./.github/workflows/fetch-xiaomi-firmware.yml
     with:
       checkout_path: device
-      cache_key: v3-cn
+      cache_key: v4-cn
 
   package:
     needs: prepare-firmware
@@ -86,7 +86,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: device/.cache/firmware
-          key: uke-xiaomi-firmware-device-v3-cn
+          key: uke-xiaomi-firmware-device-v4-cn
           restore-keys: uke-xiaomi-firmware-device-
 
       - name: tools
