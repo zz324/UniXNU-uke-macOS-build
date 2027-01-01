@@ -182,6 +182,21 @@
       "repair": "# 源码目前不在本仓库；从维护者发布或后续 OTA 补齐",
       "verify": "",
       "notes": "Updater 白名单允许该路径，公共设备仓尚未包含源码。"
+    },
+    {
+      "id": "sensors-pack",
+      "name": "ADSP 传感器配置包 (uke-sensors.pack)",
+      "category": "sensors",
+      "tier": "required",
+      "files": [
+        "/private/var/root/uke-sensors.pack"
+      ],
+      "services": [],
+      "source": "package/SensorsPack.h",
+      "source_status": "device_extracted",
+      "repair": "# 从原机 Android 分区提取 /vendor/etc/sensors、/odm/etc/sensors/config、/mnt/vendor/persist/sensors 与 /sys/devices/soc0\n# 按 package/SensorsPack.h 的 SSCPACK1 格式打包（完整版约 250 KiB / 316 项）后部署到：\n# sudo install -m 0644 -o root -g wheel uke-sensors.pack /private/var/root/uke-sensors.pack",
+      "verify": "ls -lh /private/var/root/uke-sensors.pack && head -c 8 /private/var/root/uke-sensors.pack",
+      "notes": "UkeSensorRpc.cpp 启动时必读。缺失或遗漏 odm:/etc/sensors/config 会导致 ADSP sns_registry_4 崩溃并连带拖掉电池电量计、环境光/原彩与重力自动旋转（含原厂校准文件，严禁提交到公共仓库）。"
     }
   ]
 }
