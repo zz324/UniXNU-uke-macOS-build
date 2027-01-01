@@ -824,6 +824,7 @@ class ShengBattery : public IOPMPowerSource {
                     sheng_battmgr_init(&self->bm);
                     self->bm.sdp_limit_ua = self->sdpLimit;
                     self->bm.fastchg_enabled = self->fastchgEnabled;
+                    sheng_battmgr_set_charge_limit(&self->bm, __atomic_load_n(&gChargeLimitPct, __ATOMIC_ACQUIRE));
                     sheng_charge_auth_init(&self->auth, self->fastchgEnabled ? &kChargeCrypto : nullptr);
                     self->cableKnown = self->usbDisconnected = false;
                     self->transportGeneration = generation;
